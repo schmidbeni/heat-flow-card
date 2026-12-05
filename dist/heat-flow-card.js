@@ -10,7 +10,7 @@
 (() => {
 "use strict";
 
-const CARD_VERSION = "1.10.5";
+const CARD_VERSION = "1.10.6";
 
 console.info(
   `%c HEAT-FLOW-CARD %c v${CARD_VERSION} `,
@@ -3589,7 +3589,7 @@ function buildScene(card) {
   // fixed vertical stack of the middle column (tank, buffer, heat pump)
   const hpbBufY = G.pad + (dhwHp ? 24 : 0) + dhwHeight + 40;
   const hpbBufH = config.dense ? 240 : G.buffer.max;
-  const hpbY = hpbBufY + hpbBufH + 48;
+  const hpbY = hpbBufY + hpbBufH + 72;
   // the stove starts level with the buffer (but below the tank's heat pump), which
   // keeps its pipes clear of the heat pump's flow into the buffer
   const hpbStoveY = Math.max(G.pad + (dhwHp ? dhwHpHeight + 36 : 60), hpbBufY);
@@ -3600,8 +3600,7 @@ function buildScene(card) {
   const srcX = x;
   if (showSources) x += G.pv.w + G.sourceGap;
   const hpX = x;
-  const leftColumn = !hpBelow || Boolean(dhwHp || config.wood_stove);
-  x += (leftColumn ? G.hp.w : 0) + (hpBelow || config.wood_stove ? G.hpGapWithWoodStove : G.hpGap);
+  x += G.hp.w + (hpBelow || config.wood_stove ? G.hpGapWithWoodStove : G.hpGap);
   let bufX = null;
   if (config.buffer) {
     bufX = x;
@@ -3637,7 +3636,7 @@ function buildScene(card) {
 
   const topY = G.pad + topLaneH;
   const leftTop = dhwHp ? topY : topY + (contentH - leftHeight) / 2;
-  const hpDrawX = hpBelow ? bufX - 115 : hpX;
+  const hpDrawX = hpX;
   const hpY = hpBelow ? hpbY : woodToDhw ? leftTop + wsHeight + wsGap : leftTop;
   const wsY = hpBelow ? hpbStoveY : woodToDhw ? leftTop : hpY + hpHeight + G.gapY;
   const srcY = topY + (contentH - sourcesH) / 2;
@@ -3785,12 +3784,20 @@ function buildScene(card) {
   const mergeX = woodToDhw && dhwAbove && config.buffer ? (hpBelow ? bufX - 80 : hpRight + 70) : null;
   // channels left of the buffer when the heat pump stands below it
   const xFlowV = bufX !== null ? bufX - 95 : 0;
-  const xValve = bufX !== null ? bufX - 38 : 0;
+  const xValve = bufX !== null ? bufX - 68 : 0;
+  // The heat pump's pipes leave its top edge and bend (flow up and over to the
+  // buffer, return along a lower run) so they never cross each other.
+  const portFlow = hpDrawX + 24;
+  const portReturn = hpDrawX + 80;
+  const flowRunY = hpbBufY + Math.round(hpbBufH * 0.64);
+  const returnRunY = hpY - 22;
 
   if (config.buffer && hpBelow) {
     drawPipe(scene, {
       points: [
-        [xFlowV, hpY],
+        [portFlow, hpY],
+        [portFlow, flowRunY],
+        [xFlowV, flowRunY],
         [xFlowV, bufferFlowY],
         [mergeX !== null ? mergeX : bufX, bufferFlowY],
       ],
@@ -3817,7 +3824,9 @@ function buildScene(card) {
         points: [
           [bufX, bufferReturnY],
           [xValve, bufferReturnY],
-          [xValve, hpY],
+          [xValve, returnRunY],
+          [portReturn, returnRunY],
+          [portReturn, hpY],
         ],
         role: "return",
         from: config.buffer.bottom,
@@ -3990,7 +3999,7 @@ function buildScene(card) {
     const stoveFlowX = hpRight + 6;
     const mixX = hpRight + 30;
     const mixY = stoveReturnInY;
-    const valveX = hpRight + 112;
+    const valveX = hpBelow ? bufX - 68 : hpRight + 112;
     const valveY = bufferReturnY;
 
     // stove flow -> coil of the tank
@@ -4046,7 +4055,9 @@ function buildScene(card) {
       points: hpBelow
         ? [
             [valveX, valveY + 13],
-            [valveX, hpY],
+            [valveX, returnRunY],
+            [portReturn, returnRunY],
+            [portReturn, hpY],
           ]
         : [
             [valveX - 13, valveY],
@@ -4127,9 +4138,12 @@ function buildScene(card) {
     });
 
     if (stove.flow_temp) {
-      const flowBadge = dhwHp
-        ? { x: stoveFlowX, y: wsY - wsGap / 2 }
-        : { x: Math.round((stoveFlowX + dhwBox.x) / 2), y: inY - 16 };
+      // the stove's flow temperature is read at the tank, so it sits there
+      const flowBadge = hpBelow
+        ? { x: dhwBox.x - 36, y: inY }
+        : dhwHp
+          ? { x: stoveFlowX, y: wsY - wsGap / 2 }
+          : { x: Math.round((stoveFlowX + dhwBox.x) / 2), y: inY - 16 };
       drawBadge(scene, flowBadge.x, flowBadge.y, stove.flow_temp, { label: wsTexts.flow });
     }
     if (stove.return_temp) {
@@ -4141,7 +4155,7 @@ function buildScene(card) {
       const lock = svgEl("g", { class: "hpfc-hp-lock" });
       scene.root.appendChild(lock);
       const lockBox = hpBelow
-        ? { x: hpDrawX + 84, y: hpY - 34, w: 116, h: 20 }
+        ? { x: hpRight + 10, y: hpY + 12, w: 116, h: 20 }
         : { x: hpX + (G.hp.w - 116) / 2, y: wsY + wsHeight + wsGap / 2 - 10, w: 116, h: 20 };
       drawChip(scene, lock, lockBox, null, {
         text: wsTexts.hp_locked,
@@ -4317,12 +4331,12 @@ function buildScene(card) {
   // buffer, so that is where their badges go.
   if (hpBelow) {
     if (config.heatpump.flow_temp) {
-      drawBadge(scene, xFlowV, bufferFlowY + 22, config.heatpump.flow_temp, {
+      drawBadge(scene, bufX - 36, bufferFlowY - 6, config.heatpump.flow_temp, {
         label: textsFor(scene.hass()).flow,
       });
     }
     if (config.heatpump.return_temp) {
-      drawBadge(scene, xValve, bufferReturnY + 42, config.heatpump.return_temp, {
+      drawBadge(scene, bufX - 30, bufferReturnY, config.heatpump.return_temp, {
         label: textsFor(scene.hass()).ret,
       });
     }
